@@ -11,6 +11,10 @@ PDB_Residue::PDB_Residue(void)
 	AA_residue = 'X';
 	PDB_residue_number.assign("A     "); //0: chain_id; 1-4: residue number; 5: insert code
 	hydro_rec.clear();
+	//nucleic acid support//__2026_10_21__//
+	mol_type = MOL_TYPE_PROTEIN;
+	heavy_atom_name.clear();
+	heavy_atom_xyz.clear();
 }
 PDB_Residue::~PDB_Residue(void)
 {
@@ -22,6 +26,10 @@ PDB_Residue::PDB_Residue(const PDB_Residue & pdb)
 	this->backbone=pdb.backbone;
 	this->sidechain=pdb.sidechain;
 	this->hydro_rec=pdb.hydro_rec;
+	//nucleic acid support//__2026_10_21__//
+	this->mol_type=pdb.mol_type;
+	this->heavy_atom_name=pdb.heavy_atom_name;
+	this->heavy_atom_xyz=pdb.heavy_atom_xyz;
 }
 PDB_Residue & PDB_Residue::operator =(const PDB_Residue & pdb)
 {
@@ -31,6 +39,10 @@ PDB_Residue & PDB_Residue::operator =(const PDB_Residue & pdb)
 	this->backbone=pdb.backbone;
 	this->sidechain=pdb.sidechain;
 	this->hydro_rec=pdb.hydro_rec;
+	//nucleic acid support//__2026_10_21__//
+	this->mol_type=pdb.mol_type;
+	this->heavy_atom_name=pdb.heavy_atom_name;
+	this->heavy_atom_xyz=pdb.heavy_atom_xyz;
 	return *this;
 }
 
@@ -252,4 +264,43 @@ int PDB_Residue::get_XYZ_array(XYZ *XYZ_array,int &sidechain_count)
 	}
 	//return
 	return 1;
+}
+
+//=========== nucleic acid support ===========//__2026_10_21__//
+int PDB_Residue::set_mol_type(int type)
+{
+	mol_type = type;
+	return 0;
+}
+int PDB_Residue::get_mol_type() const
+{
+	return mol_type;
+}
+int PDB_Residue::add_heavy_atom(const string &atom_name, const XYZ &atom)
+{
+	heavy_atom_name.push_back(atom_name);
+	heavy_atom_xyz.push_back(atom);
+	return 0;
+}
+//-> return 0 for success, -1 for missing atom
+int PDB_Residue::get_heavy_atom(const string &atom_name, XYZ &atom) const
+{
+	for(int i=0;i<(int)heavy_atom_name.size();i++)
+	{
+		if(heavy_atom_name[i]==atom_name)
+		{
+			atom=heavy_atom_xyz[i];
+			return 0;
+		}
+	}
+	return -1;
+}
+int PDB_Residue::get_heavy_atom_count() const
+{
+	return (int)heavy_atom_xyz.size();
+}
+int PDB_Residue::get_heavy_atoms(vector <XYZ> &atom) const
+{
+	atom=heavy_atom_xyz;
+	return (int)atom.size();
 }

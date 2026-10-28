@@ -25,3 +25,54 @@ Complex_Contact v1.00 (2014_09_14)
 
 
 
+
+----------------------------------
+Complex_Tool v1.06 (2026_10_21)  protein-nucleic acid complex support
+----------------------------------
+
+[why] v1.05 only understood polypeptides: a residue was recorded only when a
+      " CA " atom was seen (PDB_To_XYZ_AMI_CLE), so DNA/RNA chains were silently
+      dropped, and the contact code read CA/CB (absent in nucleotides) and even
+      rebuilt a fake CB via Recon_Beta_21.
+
+[what]
+1. chain/residue typing: protein / dna / rna, decided per residue by residue
+   name (DA/DC/DG/DT/DU, A/C/G/U, PSU/5MU/H2U/4SU/5MC/4AC/B8H/OMC/... ) plus an
+   atom-signature fallback ("C1'" together with "P"/"O4'"; O2' present => RNA),
+   which also covers modified nucleotides not in the name table.
+
+2. nucleic chains are built from ATOM/HETATM records by a standalone reader
+   (Nucleic_Support.cpp), first MODEL only, altloc blank/A/1, hydrogens dropped.
+   The protein reader is untouched, hence protein-only output is unchanged.
+
+3. pseudo atoms for the CA/CB contact modes (NO CB reconstruction):
+        CA slot -> P   (no P   : C4')
+        CB slot -> C1' (no C1' : P)
+
+4. contact definition: EVERY chain pair involving a nucleic acid chain uses the
+   all-heavy-atom minimum distance (same as -c -2), regardless of -c.
+   protein-protein pairs and all intra-chain contacts keep the original
+   CA/CB/SC/-c logic.
+
+5. output: one field is appended at the END of every chain header line, so old
+   column-based parsers are unaffected:
+        # <pdb><chain>  <ATOMlen> <SEQRESlen> : intra chain contact type=protein
+        # <pdb><A> ... <-> <pdb><B> ... : inter chain contact type=protein-dna
+   (intra: one type; inter: type of chain 1 then chain 2)
+
+[limits]
+- nucleic residue index = order of appearance in the ATOM/HETATM records
+  (1-based, non-nucleotide HETATM such as water/ions removed). It is NOT
+  author numbering and NOT SEQRES based; protein chains still use SEQRES
+  numbering as before.
+- a chain needs >=2 nucleotide residues to count as nucleic (a lone nucleotide
+  ligand such as ATP is not treated as a chain).
+- a chain holding both amino-acid and nucleotide residues: it is reported as a
+  nucleic chain only when it has >=2 nucleotides and no more amino-acid residues
+  than nucleotides (then the amino-acid part is ignored, warning on stderr);
+  otherwise it stays a protein chain (e.g. an enzyme with bound ATP).
+- missing residues in nucleic chains are not represented (no SEQRES gap
+  padding), unlike protein chains.
+- only the first MODEL of an NMR/file multi-model entry is used.
+- -m 0/2 '.pdb' and '.feature' output is protein-only; nucleic chains are
+  skipped with a warning (the .contact and '.con' matrix output cover them).

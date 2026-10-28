@@ -1,5 +1,6 @@
 #pragma once
 #include "Backbone_Sidechain.h"
+#include "Mol_Type.h"
 #include <string>
 #include <vector>
 using namespace std;
@@ -22,6 +23,16 @@ private:
 
 public:
 	vector <XYZ> hydro_rec;        //hydrogen record
+
+	//---- nucleic-acid support ----//__2026_10_21__//
+	//-> for a nucleotide residue, the amino-acid backbone/sidechain slots are
+	//   unused; the complete heavy-atom list is stored here (P, O5', C5', C4',
+	//   O4', C3', O3', C2', C1', base atoms, ...). mol_type stays
+	//   MOL_TYPE_PROTEIN (0) for every residue produced by the protein reader,
+	//   so protein behavior is unchanged.
+	int mol_type;                       //MOL_TYPE_PROTEIN / DNA / RNA
+	vector <string> heavy_atom_name;    //trimmed atom name, e.g. "C1'"
+	vector <XYZ>    heavy_atom_xyz;     //heavy-atom coordinates
 
 //======== functions ========//
 public:
@@ -55,6 +66,14 @@ public:
 	int get_sidechain_atom( int index, XYZ &atom, int & numb, double & R, double & tmpr ) const;
 	int get_sidechain_atom( int index, XYZ &atom ) const;
 	int get_sidechain_atom( int index, int &numb ) const;
+
+	//[nucleic acid] (set & get)
+	int set_mol_type(int type);
+	int get_mol_type() const;
+	int add_heavy_atom(const string &atom_name, const XYZ &atom);
+	int get_heavy_atom(const string &atom_name, XYZ &atom) const;
+	int get_heavy_atom_count() const;
+	int get_heavy_atoms(vector <XYZ> &atom) const;
 
 	//[set and get] (others)
 	int get_backbone_totnum() const;

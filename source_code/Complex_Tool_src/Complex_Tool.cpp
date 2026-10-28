@@ -15,6 +15,7 @@
 #include "Acc_Surface.h"
 #include "PDB_Chain_Fold.h"
 #include "Mol_File.h"
+#include "Nucleic_Support.h"
 using namespace std;
 
 
@@ -990,6 +991,12 @@ void Cllect_AllAtoms_from_PDB(PDB_Residue &PDB, vector <XYZ> &output_xyz)
 	XYZ xyz;
 	char amino=PDB.get_AA();
 	output_xyz.clear();
+	//nucleic acid: stored heavy atoms are complete (and hydrogen-free)//__2026_10_21__//
+	if(PDB.get_mol_type()!=MOL_TYPE_PROTEIN)
+	{
+		PDB.get_heavy_atoms(output_xyz);
+		return;
+	}
 	//hydrogen_out
 	number=PDB.hydro_rec.size();
 	for(k=0;k<number;k++)
@@ -1018,6 +1025,58 @@ void Cllect_AllAtoms_from_PDB(PDB_Residue &PDB, vector <XYZ> &output_xyz)
 		output_xyz.push_back(xyz);
 	}
 }
+//------- nucleic acid helpers -------//__2026_10_21__//
+//-> pseudo atoms of a nucleotide residue, so that the existing CA/CB contact
+//   machinery can be reused:
+//     CA slot -> P   (no P   : C4')
+//     CB slot -> C1' (no C1' : P)
+//   Note that Recon_Beta_21 (CB rebuilding) is NEVER applied to nucleic acids.
+//   return 1 for success, 0 for failure (xyz is set to the missing marker)
+int Residue_Pseudo_Atom(PDB_Residue &PDB, int CAorCB, XYZ &xyz)
+{
+	const char *first_choice;
+	const char *second_choice;
+	const char *third_choice;
+	if(CAorCB==1)  //-> CA mode: use P
+	{
+		first_choice="P";
+		second_choice="C4'";
+		third_choice="C1'";
+	}
+	else           //-> CB/SC mode: use C1'
+	{
+		first_choice="C1'";
+		second_choice="P";
+		third_choice="C4'";
+	}
+	if(PDB.get_heavy_atom(first_choice,xyz)==0)return 1;
+	if(PDB.get_heavy_atom(second_choice,xyz)==0)return 1;
+	if(PDB.get_heavy_atom(third_choice,xyz)==0)return 1;
+	if(PDB.get_heavy_atom_count()>0)
+	{
+		vector <XYZ> all_atom;
+		PDB.get_heavy_atoms(all_atom);
+		xyz=all_atom[0];
+		return 1;
+	}
+	xyz=-99999.0;
+	return 0;
+}
+//-> missing residue: SEQRES gap (protein) or a nucleotide without any atom
+int Residue_Is_Missing(PDB_Residue &PDB)
+{
+	XYZ xyz;
+	if(PDB.get_mol_type()!=MOL_TYPE_PROTEIN)
+	{
+		if(PDB.get_heavy_atom_count()==0)return 1;
+		return 0;
+	}
+	if(PDB.get_backbone_part_index(1)==0)return 1;
+	PDB.get_backbone_atom(1,xyz);
+	if(xyz.X==-99999.0)return 1;
+	return 0;
+}
+
 //---> main calculate
 double PDB_Distance_Square(PDB_Residue &r1, PDB_Residue &r2)
 {
@@ -1088,9 +1147,7 @@ void Output_PDB_Miss_contact(FILE *fp,
 		{
 			//calc distance
 			XYZ xyz1,xyz2;
-			chain1[i].get_backbone_atom(1,xyz1);
-			chain2[j].get_backbone_atom(1,xyz2);
-			if(xyz1.X==-99999.0 || xyz2.X==-99999.0)
+			if(Residue_Is_Missing(chain1[i])==1 || Residue_Is_Missing(chain2[j])==1)
 			{
 				distance=-1.0;
 			}
@@ -1379,7 +1436,6 @@ int Compare_Chain1_and_Chain2_PDB(vector <PDB_Residue> & chain1, vector <PDB_Res
 	int ll=(int)chain1.size();
 	int pl=(int)chain2.size();
 	//distance check
-	XYZ xyz;
 	double dist2;
 	double thres2=r_cut*r_cut;
 	result.clear();
@@ -1387,14 +1443,12 @@ int Compare_Chain1_and_Chain2_PDB(vector <PDB_Residue> & chain1, vector <PDB_Res
 	for(i=0;i<ll;i++)
 	{
 		//check miss
-		chain1[i].get_backbone_atom(1,xyz);
-		if(xyz.X==-99999.0)continue;
+		if(Residue_Is_Missing(chain1[i])==1)continue;
 		for(j=0;j<pl;j++)
 		{
 			//check miss
-			chain2[j].get_backbone_atom(1,xyz);
-			if(xyz.X==-99999.0)continue;
-			//calc distance
+			if(Residue_Is_Missing(chain2[j])==1)continue;
+			//calc distance (all heavy atoms, works for protein and nucleic acid)
 			dist2=PDB_Distance_Square(chain1[i],chain2[j]);
 			if(dist2<thres2)
 			{
@@ -1446,7 +1500,6 @@ int Compare_Inner_Chain_PDB(vector <PDB_Residue> & chain, double r_cut, int resi
 	int ll=(int)chain.size();
 	int pl=(int)chain.size();
 	//distance check
-	XYZ xyz;
 	double dist2;
 	double thres2=r_cut*r_cut;
 	result.clear();
@@ -1454,13 +1507,11 @@ int Compare_Inner_Chain_PDB(vector <PDB_Residue> & chain, double r_cut, int resi
 	for(i=0;i<ll;i++)
 	{
 		//check miss
-		chain[i].get_backbone_atom(1,xyz);
-		if(xyz.X==-99999.0)continue;
+		if(Residue_Is_Missing(chain[i])==1)continue;
 		for(j=0;j<pl;j++)
 		{
 			//check miss
-			chain[j].get_backbone_atom(1,xyz);
-			if(xyz.X==-99999.0)continue;
+			if(Residue_Is_Missing(chain[j])==1)continue;
 			//check separation
 			if(abs(i-j)<resi_gap)continue;
 			//calc distance
@@ -1547,6 +1598,17 @@ void Read_SEQRES_From_Orig_PDB(string &pdbfile,char chainID,string &out_str)
 
 
 //============================ main process ======================//
+//---- unified chain record used by the contact calculation ----//__2026_10_21__//
+struct Contact_Chain
+{
+	char chain_id;
+	int mol_type;              //MOL_TYPE_PROTEIN / MOL_TYPE_DNA / MOL_TYPE_RNA
+	int moln;                  //#residues in the ATOM record (printed)
+	int relmoln;               //#residues after SEQRES mapping (printed)
+	vector <XYZ> xyz;          //pseudo atom per residue (CA/CB/SC contact mode)
+	vector <PDB_Residue> pdb;  //full residue data (all-atom contact mode)
+};
+
 void Main_Process(string &complex_file,string &contact_out, 
 	int CAorCB, double radius, int resi_thres,int mode, int Hydro,int OutFifi)
 {
@@ -1558,16 +1620,26 @@ void Main_Process(string &complex_file,string &contact_out,
 	mol_input.MODRES=1;
 	mol_input.HYDR_MODE=Hydro;   // [1: output hydrogen][0: don't out]
 
-	//chain load
+	//chain load (protein chains, original path)
 	vector <PDB_Chain> chains;
 	int retv=mol_input.PDB_read_pdb_file(complex_file,chains);
-	if(retv<0)
+	if(retv<0)chains.clear();
+
+	//nucleic acid chain load (DNA/RNA) //__2026_10_21__//
+	vector <Nuc_Chain> nuc_chains;
+	vector <char> chain_order;
+	Read_Nucleic_Chains(complex_file,nuc_chains,chain_order);
+	if(retv<0 && (int)nuc_chains.size()==0)
 	{
 		fprintf(stderr,"complex_file %s failed to open or format bad. \n",complex_file.c_str());
 		return; //failed
 	}
+	if(retv<0)
+	{
+		fprintf(stderr,"WARNING => no protein chain loaded from %s, nucleic acid only\n",complex_file.c_str());
+	}
 
-	//seqres load
+	//seqres load (protein chains only)
 	int i,j,k;
 	int chain_size=(int)chains.size();
 	PDB_Chain pdb_chain;
@@ -1687,23 +1759,117 @@ void Main_Process(string &complex_file,string &contact_out,
 		delete [] tag_;
 	}
 
+	//---------- assemble the chain list in PDB file order ----------//__2026_10_21__//
+	//-> index of each chain id
+	int prot_index[256];
+	int nuc_index[256];
+	for(i=0;i<256;i++)
+	{
+		prot_index[i]=-1;
+		nuc_index[i]=-1;
+	}
+	for(i=0;i<chain_size;i++)prot_index[(unsigned char)chains[i].get_chain_id()]=i;
+	for(i=0;i<(int)nuc_chains.size();i++)nuc_index[(unsigned char)nuc_chains[i].chain_id]=i;
+	//-> order: first appearance in the ATOM/HETATM records,
+	//   plus a defensive pass for chains the reader did not see
+	vector <char> ordered;
+	for(i=0;i<(int)chain_order.size();i++)
+	{
+		char cid=chain_order[i];
+		int found=0;
+		for(j=0;j<(int)ordered.size();j++)if(ordered[j]==cid)found=1;
+		if(found==0)ordered.push_back(cid);
+	}
+	for(i=0;i<chain_size;i++)
+	{
+		char cid=chains[i].get_chain_id();
+		int found=0;
+		for(j=0;j<(int)ordered.size();j++)if(ordered[j]==cid)found=1;
+		if(found==0)ordered.push_back(cid);
+	}
+	vector <Contact_Chain> cc;
+	for(i=0;i<(int)ordered.size();i++)
+	{
+		char cid=ordered[i];
+		int pi=prot_index[(unsigned char)cid];
+		int ni=nuc_index[(unsigned char)cid];
+		//---- nucleic acid chain ----//
+		//[note]: Read_Nucleic_Chains only reports a chain that holds at least two
+		//        nucleotides and no more amino-acid residues than nucleotides, so a
+		//        protein chain with bound nucleotide ligands never lands here.
+		if(ni>=0)
+		{
+			if(pi>=0)
+			{
+				fprintf(stderr,"WARNING => chain [%c] is both protein and nucleic acid; "
+					"nucleic interpretation is used (amino-acid part ignored)\n",cid);
+			}
+			Contact_Chain one;
+			one.chain_id=cid;
+			Nuc_Chain &nc=nuc_chains[ni];
+			int nres=(int)nc.residues.size();
+			int n_dna=0;
+			int n_rna=0;
+			one.moln=nres;
+			one.relmoln=nres;   //nucleic chains are numbered directly from ATOM records
+			one.pdb.resize(nres);
+			one.xyz.resize(nres);
+			for(k=0;k<nres;k++)
+			{
+				Nuc_Residue &nr=nc.residues[k];
+				vector <string> atom_names;
+				for(j=0;j<(int)nr.atoms.size();j++)atom_names.push_back(nr.atoms[j].name);
+				int res_type=Nuc_Residue_Type(nr.res_name,atom_names);
+				if(res_type==MOL_TYPE_DNA)n_dna++;
+				else if(res_type==MOL_TYPE_RNA)n_rna++;
+				//-> build the residue (all heavy atoms, no CA/CB reconstruction)
+				PDB_Residue res;
+				res.set_mol_type(res_type);
+				res.set_AA('X');
+				if((int)nr.pdb_number.length()==6)res.set_PDB_residue_number(nr.pdb_number);
+				for(j=0;j<(int)nr.atoms.size();j++)
+					res.add_heavy_atom(nr.atoms[j].name,nr.atoms[j].xyz);
+				one.pdb[k]=res;
+				//-> pseudo atom for the CA/CB contact modes
+				XYZ xyz;
+				if(CAorCB<=-2)xyz=0;                    //all-atom mode: not used
+				else Residue_Pseudo_Atom(res,CAorCB,xyz);
+				one.xyz[k]=xyz;
+			}
+			one.mol_type=(n_dna>=n_rna)?MOL_TYPE_DNA:MOL_TYPE_RNA;
+			cc.push_back(one);
+			continue;
+		}
+		//---- protein chain ----//
+		if(pi>=0)
+		{
+			Contact_Chain one;
+			one.chain_id=cid;
+			one.mol_type=MOL_TYPE_PROTEIN;
+			one.pdb=pdb_rec[pi];
+			one.xyz=xyz_rec[pi];
+			one.moln=chains[pi].get_length();
+			one.relmoln=(int)xyz_rec[pi].size();
+			cc.push_back(one);
+			continue;
+		}
+	}
+	int cc_size=(int)cc.size();
 
 	//---------- output -----------//
 	FILE *fp=fopen(contact_out.c_str(),"wb");
 	//calculate inner contact
-	for(i=0;i<chain_size;i++)
+	for(i=0;i<cc_size;i++)
 	{
 		//-> pick chain
-		pdb_chain=chains[i];
-		moln=pdb_chain.get_length();
-		int relmoln=(int)xyz_rec[i].size();
-		chain=pdb_chain.get_chain_id();
+		Contact_Chain &one=cc[i];
 		//-> get data
 		vector < pair <int,int> >  contact_inner;
-		if(CAorCB>=-1)Compare_Inner_Chain_XYZ(xyz_rec[i], radius, resi_thres, contact_inner);
-		else Compare_Inner_Chain_PDB(pdb_rec[i], radius, resi_thres, contact_inner);
+		if(CAorCB>=-1)Compare_Inner_Chain_XYZ(one.xyz, radius, resi_thres, contact_inner);
+		else Compare_Inner_Chain_PDB(one.pdb, radius, resi_thres, contact_inner);
 		//-> output data
-		fprintf(fp,"# %s%c %4d %4d : intra chain contact\n",pdb_nam.c_str(),chain,moln,relmoln);
+		fprintf(fp,"# %s%c %4d %4d : intra chain contact type=%s\n",
+			pdb_nam.c_str(),one.chain_id,one.moln,one.relmoln,Mol_Type_Name(one.mol_type));
 		int size=(int)contact_inner.size();
 		int ii,jj;
 		for(k=0;k<size;k++)
@@ -1717,35 +1883,36 @@ void Main_Process(string &complex_file,string &contact_out,
 		if(mode==1 || mode==2)
 		{
 			//-> output contact/distance map in matrix format
-			string out_file=pdb_nam+chain+".con";
+			string out_file=pdb_nam+one.chain_id+".con";
 			FILE *ff=fopen(out_file.c_str(),"wb");
-			if(CAorCB>=-1)Output_XYZ_Miss_contact(ff,xyz_rec[i],xyz_rec[i]);
-			else Output_PDB_Miss_contact(ff,pdb_rec[i],pdb_rec[i]);
+			if(CAorCB>=-1)Output_XYZ_Miss_contact(ff,one.xyz,one.xyz);
+			else Output_PDB_Miss_contact(ff,one.pdb,one.pdb);
 			fclose(ff);
 		}
 	}
 	//calculate inter contact
-	for(i=0;i<chain_size;i++)
+	for(i=0;i<cc_size;i++)
 	{
 		//-> pick chain 1
-		pdb_chain=chains[i];
-		int moln1=pdb_chain.get_length();
-		int relmoln1=(int)xyz_rec[i].size();
-		char chain1=pdb_chain.get_chain_id();
-		for(j=i+1;j<chain_size;j++)
+		Contact_Chain &one=cc[i];
+		for(j=i+1;j<cc_size;j++)
 		{
 			//-> pick chain 2
-			pdb_chain=chains[j];
-			int moln2=pdb_chain.get_length();
-			int relmoln2=(int)xyz_rec[j].size();
-			char chain2=pdb_chain.get_chain_id();
+			Contact_Chain &two=cc[j];
+			//-> protein-protein keeps the original CA/CB definition;
+			//   ANY pair involving a nucleic acid chain uses ALL HEAVY ATOMS
+			int all_atom=0;
+			if(CAorCB<=-2)all_atom=1;
+			if(one.mol_type!=MOL_TYPE_PROTEIN || two.mol_type!=MOL_TYPE_PROTEIN)all_atom=1;
 			//-> get data
 			vector < pair <int,int> >  contact_inter;
-			if(CAorCB>=-1)Compare_Chain1_and_Chain2_XYZ(xyz_rec[i], xyz_rec[j],radius,contact_inter);
-			else Compare_Chain1_and_Chain2_PDB(pdb_rec[i], pdb_rec[j],radius,contact_inter);
+			if(all_atom==0)Compare_Chain1_and_Chain2_XYZ(one.xyz, two.xyz,radius,contact_inter);
+			else Compare_Chain1_and_Chain2_PDB(one.pdb, two.pdb,radius,contact_inter);
 			//-> output data
-			fprintf(fp,"# %s%c %4d %4d <-> %s%c %4d %4d : inter chain contact\n",
-				pdb_nam.c_str(),chain1,moln1,relmoln1,pdb_nam.c_str(),chain2,moln2,relmoln2);
+			fprintf(fp,"# %s%c %4d %4d <-> %s%c %4d %4d : inter chain contact type=%s-%s\n",
+				pdb_nam.c_str(),one.chain_id,one.moln,one.relmoln,
+				pdb_nam.c_str(),two.chain_id,two.moln,two.relmoln,
+				Mol_Type_Name(one.mol_type),Mol_Type_Name(two.mol_type));
 			int size=(int)contact_inter.size();
 			int ii,jj;
 			for(k=0;k<size;k++)
@@ -1760,18 +1927,18 @@ void Main_Process(string &complex_file,string &contact_out,
 			{
 				//-> output contact/distance map in matrix format
 				{
-					string out_file=pdb_nam+"_"+chain1+"_"+chain2+".con";
+					string out_file=pdb_nam+"_"+one.chain_id+"_"+two.chain_id+".con";
 					FILE *ff=fopen(out_file.c_str(),"wb");
-					if(CAorCB>=-1)Output_XYZ_Miss_contact(ff,xyz_rec[i],xyz_rec[j]);
-					else Output_PDB_Miss_contact(ff,pdb_rec[i],pdb_rec[j]);
+					if(all_atom==0)Output_XYZ_Miss_contact(ff,one.xyz,two.xyz);
+					else Output_PDB_Miss_contact(ff,one.pdb,two.pdb);
 					fclose(ff);
 				}
 				//-> output contact/distance map in matrix format
 				{
-					string out_file=pdb_nam+"_"+chain2+"_"+chain1+".con";
+					string out_file=pdb_nam+"_"+two.chain_id+"_"+one.chain_id+".con";
 					FILE *ff=fopen(out_file.c_str(),"wb");
-					if(CAorCB>=-1)Output_XYZ_Miss_contact(ff,xyz_rec[j],xyz_rec[i]);
-					else Output_PDB_Miss_contact(ff,pdb_rec[j],pdb_rec[i]);
+					if(all_atom==0)Output_XYZ_Miss_contact(ff,two.xyz,one.xyz);
+					else Output_PDB_Miss_contact(ff,two.pdb,one.pdb);
 					fclose(ff);
 				}
 			}
@@ -1782,20 +1949,24 @@ void Main_Process(string &complex_file,string &contact_out,
 	//============ output each structure in 'MISS' foramt ===========//
 	if(mode==0 || mode==2)
 	{
-		for(i=0;i<chain_size;i++)
+		for(i=0;i<cc_size;i++)
 		{
 			//-> pick chain
-			pdb_chain=chains[i];
-			moln=pdb_chain.get_length();
-			chain=pdb_chain.get_chain_id();
+			Contact_Chain &one=cc[i];
+			if(one.mol_type!=MOL_TYPE_PROTEIN)
+			{
+				fprintf(stderr,"WARNING => chain [%c] is %s: '.pdb'/'.feature' output is "
+					"protein-only, skipped\n",one.chain_id,Mol_Type_Name(one.mol_type));
+				continue;
+			}
 			//-> output PDB in 'MISS' format
-			string out_file=pdb_nam+chain+".pdb";
+			string out_file=pdb_nam+one.chain_id+".pdb";
 			fp=fopen(out_file.c_str(),"wb");
-			Output_PDB_Miss(fp,pdb_rec[i],chain,Hydro);
+			Output_PDB_Miss(fp,one.pdb,one.chain_id,Hydro);
 			fclose(fp);
 			//-> output other features
-			string feat_file=pdb_nam+chain;
-			Feat_Main_Process(pdb_rec[i],feat_file,OutFifi);
+			string feat_file=pdb_nam+one.chain_id;
+			Feat_Main_Process(one.pdb,feat_file,OutFifi);
 		}
 	}
 }
@@ -1822,6 +1993,9 @@ void Usage()
 	fprintf(stderr,"-----------------------------------------------------------------------------\n");
 	fprintf(stderr,"[note]: in this version, we consider MISS residue with repect to SEQRES \n");
 	fprintf(stderr,"        we also renumber the residue number sequentially according to SEQRES \n");
+	fprintf(stderr,"[nucleic acid]: protein-DNA/protein-RNA complexes are supported; a chain type \n");
+	fprintf(stderr,"        (protein/dna/rna) is appended to each header line; any chain pair \n");
+	fprintf(stderr,"        involving DNA/RNA uses all-heavy-atom distance (-c -2 behaviour). \n");
 }
 
 //============== main ===============//

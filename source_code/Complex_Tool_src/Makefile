@@ -1,7 +1,7 @@
 CXX = g++
 #CCFLAGS = -O3 -Wall -ffast-math -static
 CCFLAGS = -O3
-OBJ = Utility.o Computation_Utility.o Confo_Back.o Confo_Beta.o Confo_Lett.o Acc_Surface.o getopt.o Hydro_Bond.o Mol_File.o Mol_Ori.o Mol_Out.o PDB_Utility.o Backbone_Sidechain.o PDB_Residue.o PDB_Chain.o PDB_Chain_Fold.o PDB_File.o PhiPsi_Trans.o XYZ_DBT.o XYZ.o Complex_Tool.o
+OBJ = Utility.o Computation_Utility.o Confo_Back.o Confo_Beta.o Confo_Lett.o Acc_Surface.o getopt.o Hydro_Bond.o Mol_File.o Mol_Ori.o Mol_Out.o PDB_Utility.o Backbone_Sidechain.o PDB_Residue.o PDB_Chain.o PDB_Chain_Fold.o PDB_File.o PhiPsi_Trans.o XYZ_DBT.o XYZ.o Nucleic_Support.o Complex_Tool.o
 
 make: $(OBJ)
 	${CXX} $(CCFLAGS)  -o Complex_Tool $(OBJ)
@@ -49,6 +49,8 @@ XYZ_DBT.o  : XYZ_DBT.h
 	${CXX} ${CCFLAGS} -c XYZ_DBT.cpp
 XYZ.o  : XYZ.h
 	${CXX} ${CCFLAGS} -c XYZ.cpp
+Nucleic_Support.o  : Nucleic_Support.h Mol_Type.h
+	${CXX} ${CCFLAGS} -c Nucleic_Support.cpp
 	
 clean:
 	rm -f Complex_Tool $(OBJ)

@@ -132,6 +132,38 @@ grep -v "\-1\.0" raw_column | awk '{if($NF<8.0){print $0}}' > contact_column
 
 util/DistMat_To_ContMat example/1col_A_B.con 8 > 1col_A_B.contact_matrix
 
+==========================
+Nucleic acid support (v1.06)
+==========================
 
+Protein-DNA / protein-RNA complexes are supported: nucleic chains are read
+from the ATOM/HETATM records (first MODEL only) and appear in the same
+.contact / .con output as protein chains.
 
+1. chain type is appended at the end of each chain header line
+   (old column-based parsers are unaffected):
 
+   # 1aayA   85   90 : intra chain contact type=protein
+   # 1aayA   85   90 <-> 1aayB   11   11 : inter chain contact type=protein-dna
+
+   intra line: one type;  inter line: type of chain 1 then chain 2.
+
+2. pseudo atoms used by the CA/CB contact modes (no CB is ever rebuilt for
+   nucleotides):
+        CA  ->  P    (no P   : C4')
+        CB  ->  C1'  (no C1' : P)
+
+3. every chain pair involving a nucleic acid chain is scored by the ALL
+   HEAVY ATOM minimum distance (as with -c -2), regardless of -c; protein-
+   protein pairs and all intra-chain contacts keep the -c definition.
+
+4. chain type is decided per residue from the residue name (DA/DC/DG/DT/DU,
+   A/C/G/U, PSU/5MU/H2U/4SU/5MC/4AC/B8H/OMC, ...) with an atom-signature
+   fallback ("C1'" + "P"/"O4'", O2' present => RNA), so modified nucleotides
+   are handled even when their names are unknown.
+
+e.g. ./Complex_Tool -i example/1aay.pdb -o 1aay.contact -m -1   (protein-DNA)
+
+[note]: nucleic residue indices are ATOM-record order (1-based) and NOT
+        SEQRES based; protein chains keep the SEQRES numbering.
+        -m 0/2 '.pdb'/'.feature' output remains protein-only.
