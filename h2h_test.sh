@@ -3,8 +3,13 @@
 # Promotion rule (PI 2026-10-23): only if ALL legacy cases are byte-identical
 # (ignoring the appended " type=..." field) and nucleic cases are sane.
 set -u
-OLD=/ssdcache/gpu001/bioagent-main/tool/Complex_Tool_legacy_20261023
-NEW=/ssdcache/gpu001/bioagent-main/tool/Complex_Tool
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# 基线目录可能被清理/迁移：用 CXT_LEGACY 指定（2026-10-29 去掉 /ssdcache/gpu001 硬编码）
+OLD="${CXT_LEGACY:-$HERE/Complex_Tool_legacy_20261023}"
+NEW="${CXT_NEW:-$HERE}"
+if [ ! -x "$OLD/Complex_Tool" ]; then
+  echo "基线缺失：$OLD/Complex_Tool（用 CXT_LEGACY=/path/to/Complex_Tool_legacy_<date> 指定）" >&2; exit 2
+fi
 EX=$OLD/example
 W=/tmp/h2h_complex
 rm -rf $W; mkdir -p $W/old $W/new
