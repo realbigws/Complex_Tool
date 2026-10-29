@@ -4,8 +4,12 @@
 # (ignoring the appended " type=..." field) and nucleic cases are sane.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
+DEV="${BIOAGENT_DEV_ROOT:-$(cd "$HERE/../../.." && pwd)/dev}"   # kimi-local/dev
 # 基线目录可能被清理/迁移：用 CXT_LEGACY 指定（2026-10-29 去掉 /ssdcache/gpu001 硬编码）
-OLD="${CXT_LEGACY:-$HERE/Complex_Tool_legacy_20261023}"
+OLD="${CXT_LEGACY:-}"
+[ -n "$OLD" ] || { [ -x "$HERE/Complex_Tool_legacy_20261023/Complex_Tool" ] \
+  && OLD="$HERE/Complex_Tool_legacy_20261023" \
+  || OLD="$DEV/scratch/legacy-baselines-20261029/Complex_Tool_legacy_20261023"; }
 NEW="${CXT_NEW:-$HERE}"
 if [ ! -x "$OLD/Complex_Tool" ]; then
   echo "基线缺失：$OLD/Complex_Tool（用 CXT_LEGACY=/path/to/Complex_Tool_legacy_<date> 指定）" >&2; exit 2
